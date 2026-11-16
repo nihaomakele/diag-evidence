@@ -1,0 +1,92 @@
+{
+  "format": "patrol-tiered-comparison/v1",
+  "protocol": {
+    "seeds": [
+      100,
+      101,
+      102,
+      103,
+      104,
+      105,
+      106,
+      107,
+      108,
+      109,
+      110,
+      111,
+      112,
+      113,
+      114,
+      115,
+      116,
+      117,
+      118,
+      119
+    ],
+    "scenario": "clean",
+    "alarm_policies": [
+      "all",
+      "verified",
+      "tiered"
+    ],
+    "fixture_sha256": "e21da39c40e8fad79d0e5b050e0e14118490cc8342a8bcb6415264fa0b7fb983",
+    "observation_policy": "verified",
+    "allocator": "matching",
+    "traffic": "yield",
+    "execution": {
+      "confirmation_timeout": 4,
+      "probe_timeout": 16,
+      "repeat_dispatch": false
+    },
+    "source_sha256": {
+      "__init__.py": "b26d32666302dcf438da0d1300809a805d6ccd5db8437495affce84781b8a5b9",
+      "models.py": "3b3389f57eab0b1b82a1997128e8e4f59219dac3dc77accc0a44667de177c9d5",
+      "planning.py": "ce9b8e74a33accfd626d9d8178e065dd79ebe651a20c5a19f1766d54c28ee5f5",
+      "evidence.py": "fb8a5963774c2f9119567a5577dd6bc1b8174f670f3c6f5275f210398d2b283c",
+      "scenarios.py": "be550bd8e6f4a802eb5201d33eee0269b4de5b0940a4c5120f4b14a12cb18ce8",
+      "simulator.py": "0586f6837a9391b36b5252380d1c46753f434cedaa51d038c7954d1fcfc5b3c6",
+      "evaluation.py": "59ad63261d0882450bb827f77f35baa34abeaad0403fdd6e92eb90e0a4a32a5b",
+      "execution.py": "3c2082b2adec3a07b1a5688a6885b63bc42a249c2c7a28c385855ea76a93e153",
+      "inspection.py": "2b40aef6bae3539864e2efcfe58f4f01e6d546a5123f66b605b840981c9faf48"
+    }
+  },
+  "summary": {
+    "runs": 60,
+    "pairs": 20,
+    "means": {
+      "all": {
+        "inspection_tasks": 4,
+        "inspection_on_time": 3.85,
+        "inspection_confirmed": 3.9,
+        "inspection_fault_findings": 1.9,
+        "inspection_normal_findings": 2,
+        "routine_on_time": 8,
+        "energy_used": 161.5,
+        "traffic_waits": 5,
+        "collision_count": 0
+      },
+      "verified": {
+        "inspection_tasks": 2,
+        "inspection_on_time": 2,
+        "inspection_confirmed": 2,
+        "inspection_fault_findings": 1,
+        "inspection_normal_findings": 1,
+        "routine_on_time": 8,
+        "energy_used": 155.4,
+        "traffic_waits": 10.8,
+        "collision_count": 0
+      },
+      "tiered": {
+        "inspection_tasks": 4,
+        "inspection_on_time": 2.2,
+        "inspection_confirmed": 2.2,
+        "inspection_fault_findings": 1.15,
+        "inspection_normal_findings": 1.05,
+        "routine_on_time": 8,
+        "energy_used": 156,
+        "traffic_waits": 10.7,
+        "collision_count": 0
+      }
+    }
+  }
+}
