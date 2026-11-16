@@ -35,7 +35,8 @@ function element(tag,text,cls){const x=document.createElement(tag);if(text!==und
 document.getElementById('context').textContent=`场景：${scenarioNames[data.scenario.name]||data.scenario.name} ｜ 任务轮次：${data.scenario.mission} ｜ 分配器：${data.runs.verified.allocator==='matching'?'精确单步匹配':'贪心分配'} ｜ ${data.scenario.robots.length}台机器人 / ${data.scenario.tasks.length}个任务`;
 if(data.execution) document.getElementById('context').textContent += ' ｜ 执行确认';
 if(data.traffic==='yield') document.getElementById('context').textContent += ' ｜ 单方绕行';
-if(data.alarm_policy) document.getElementById('context').textContent += data.alarm_policy==='all'?' ｜ 采用全部故障告警':' ｜ 核验故障告警';
+const alarmLabels={all:'采用全部故障告警',verified:'核验故障告警',tiered:'分级复检'};
+if(data.alarm_policy) document.getElementById('context').textContent += ' ｜ '+alarmLabels[data.alarm_policy];
 if(data.drop_completion_reports) document.getElementById('context').textContent += ' ｜ 主动完工回执丢失';
 for(const policy of policies){
  const panel=element('section',undefined,'panel'),head=element('header');head.append(element('h2',labels[policy]),element('p',descriptions[policy],'muted'));panel.append(head);
@@ -59,6 +60,11 @@ if(data.alarm_policy) rows.push(
  ['复检发现正常',m=>m.inspection_normal_findings],
  ['按时完成常规任务',m=>m.routine_on_time]
 );
+if(data.alarm_policy==='tiered') rows.push(
+ ['低优先级复检派工',m=>m.inspection_deferred_dispatched],
+ ['证据更新后提高优先级',m=>m.inspection_promoted],
+ ['到期且无在途执行',m=>m.inspection_expired]
+);
 for(const [title,format] of rows){const tr=element('tr');tr.append(element('th',title));for(const p of policies)tr.append(element('td',String(format(data.runs[p].metrics))));document.getElementById('summary').append(tr)}
 function draw(canvas,run,frame){
  const ratio=window.devicePixelRatio||1,w=canvas.clientWidth,h=w*run.grid.height/run.grid.width;
@@ -80,10 +86,14 @@ const executionEvents={
  execution_closed:'关闭执行',completion_report_dropped:'主动完工报告丢失'
 };
 function trafficEventText(e){return `${e.robot} 绕行，${e.keeper} 保留路线（新路线 ${e.route_steps} 步）`}
-const inspectionStates={uninspected:'未复检',awaiting_recheck:'待复检确认',normal:'复检正常',fault:'复检发现异常',inconclusive:'复检无结论'};
-const inspectionReasons={duplicate:'重复结果',stale:'结果过期',normal:'分类为正常',unavailable:'分类不可用',insufficient_support:'证据不足',already_pending:'已有待确认任务',mission_capacity:'任务额度或仿真时间已用完'};
+const inspectionStates={uninspected:'未复检',awaiting_recheck:'待复检确认',normal:'复检正常',fault:'复检发现异常',inconclusive:'复检无结论',deferred_recheck:'等待空闲机器人',inspection_expired:'任务已到期'};
+const inspectionReasons={duplicate:'重复结果',stale:'结果过期',normal:'分类为正常',unavailable:'分类不可用',insufficient_support:'证据不足',already_pending:'已有待确认任务',mission_capacity:'任务额度或仿真时间已用完',insufficient_window:'剩余时限不够'};
 function inspectionEventText(e){
  if(e.kind==='inspection_requested')return `${e.asset} 生成复检 ${e.task}（优先级 ${e.priority}）`;
+ if(e.kind==='inspection_deferred')return `${e.asset} 等待复检（最早第 ${e.release} 步）`;
+ if(e.kind==='inspection_deferred_dispatched')return `${e.asset} 的复检 ${e.task} 已派给空闲机器人`;
+ if(e.kind==='inspection_promoted')return `${e.asset} 收到较强证据，提高 ${e.task} 的优先级`;
+ if(e.kind==='inspection_expired')return `${e.asset} 的复检 ${e.task} 已到期`;
  if(e.kind==='inspection_result')return `${e.asset} ${inspectionStates[e.finding]}（${e.task}）`;
  return `${e.asset} 未派复检（${inspectionReasons[e.reason]}）`;
 }
@@ -108,7 +118,7 @@ function pause(){playing=false;document.getElementById('play').textContent='播�
 document.getElementById('scrub').max=horizon;document.getElementById('scrub').addEventListener('input',e=>{pause();tick=Number(e.target.value);render()});
 document.getElementById('play').addEventListener('click',()=>{if(playing){pause()}else{if(tick===horizon)tick=0;playing=true;last=performance.now();document.getElementById('play').textContent='暂停';render()}});
 document.getElementById('back').addEventListener('click',()=>{pause();tick=Math.max(0,tick-1);render()});document.getElementById('next').addEventListener('click',()=>{pause();tick=Math.min(horizon,tick+1);render()});
-const anomalies=new Set(['report_rejected','assignment_interrupted','execution_result_dropped','completion_report_dropped','execution_timed_out','execution_stale_reply','traffic_yield','inspection_requested','inspection_alert_ignored','inspection_result']);
+const anomalies=new Set(['report_rejected','assignment_interrupted','execution_result_dropped','completion_report_dropped','execution_timed_out','execution_stale_reply','traffic_yield','inspection_requested','inspection_alert_ignored','inspection_result','inspection_deferred','inspection_deferred_dispatched','inspection_promoted','inspection_expired']);
 document.getElementById('anomaly').addEventListener('click',()=>{pause();const future=data.runs.verified.events.find(e=>e.tick>tick&&anomalies.has(e.kind));tick=future?future.tick:0;render()});
 function loop(now){if(playing&&now-last>=1000/Number(document.getElementById('speed').value)){tick=Math.min(horizon,tick+1);last=now;if(tick===horizon)pause();render()}requestAnimationFrame(loop)}
 window.addEventListener('resize',render);render();requestAnimationFrame(loop);

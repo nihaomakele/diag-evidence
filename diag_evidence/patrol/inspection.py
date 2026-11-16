@@ -1,8 +1,12 @@
 """Translate diagnostic output into scheduled inspections and track findings."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .models import TaskSpec, identifier, integer
+
+
+ALARM_POLICIES = ('verified', 'all', 'tiered')
+DEFERRED_WAIT = 6
 
 
 @dataclass(frozen=True)
@@ -116,19 +120,26 @@ class InspectionRun:
         self.seen = set()
         self.active = {}
         self.generated = set()
+        self.deferred = set()
         self.findings = Counter()
         self.states = {a.id: {'state': 'uninspected', 'task': None, 'confirmed_at': None}
                        for a in plan.assets}
         self.serial = 0
 
-    def advance(self, tick, confirmed, tasks, emit):
+    def advance(self, tick, confirmed, leases, tasks, emit):
         for asset, task in list(self.active.items()):
             if task in confirmed:
                 del self.active[asset]
+                self.deferred.discard(task)
                 finding = self.assets[asset].simulated_finding
                 self.states[asset] = {'state': finding, 'task': task, 'confirmed_at': tick}
                 self.findings[finding] += 1
                 emit(tick, 'inspection_result', asset=asset, task=task, finding=finding)
+            elif self.alarm_policy == 'tiered' and tick >= tasks[task].deadline and task not in leases:
+                del self.active[asset]
+                self.deferred.discard(task)
+                self.states[asset] = {'state': 'inspection_expired', 'task': task, 'confirmed_at': None}
+                emit(tick, 'inspection_expired', asset=asset, task=task)
         while self.next_alert is not None and self.next_alert.available_at == tick:
             alert = self.next_alert
             self.next_alert = next(self.alerts, None)
@@ -136,6 +147,12 @@ class InspectionRun:
 
     def accept(self, alert, tick, tasks, emit):
         key = alert.asset, alert.run_id
+        asset = self.assets[alert.asset]
+        current = self.active.get(asset.id)
+        deferred = self.alarm_policy == 'tiered' and not alert.supported
+        can_promote = alert.supported and current in self.deferred
+        deadline = min(tick + asset.window, self.horizon)
+        release = tick + DEFERRED_WAIT if deferred else tick
         if key in self.seen:
             reason = 'duplicate'
         elif tick - alert.observed_at > 12:
@@ -144,29 +161,52 @@ class InspectionRun:
             reason = alert.classification
         elif self.alarm_policy == 'verified' and not alert.supported:
             reason = 'insufficient_support'
-        elif alert.asset in self.active:
+        elif current is not None and not can_promote:
             reason = 'already_pending'
-        elif tick >= self.horizon or len(tasks) >= 64:
+        elif tick >= self.horizon or (current is None and len(tasks) >= 64):
             reason = 'mission_capacity'
+        elif release >= deadline:
+            reason = 'insufficient_window'
         else:
             reason = None
         self.seen.add(key)
         if reason:
             emit(tick, 'inspection_alert_ignored', asset=alert.asset, run_id=alert.run_id, reason=reason)
             return
-        asset = self.assets[alert.asset]
+        if can_promote:
+            task = tasks[current]
+            tasks[current] = replace(task, release=min(task.release, tick), deadline=max(task.deadline, deadline),
+                                     priority=asset.priority)
+            self.deferred.remove(current)
+            self.states[asset.id]['state'] = 'awaiting_recheck'
+            emit(tick, 'inspection_promoted', asset=asset.id, task=current, run_id=alert.run_id,
+                 priority=asset.priority, deadline=tasks[current].deadline)
+            return
         while True:
             self.serial += 1
             task = 'recheck-' + str(self.serial)
             if task not in tasks:
                 break
-        tasks[task] = TaskSpec(task, asset.cell, tick, min(tick + asset.window, self.horizon),
-                               asset.service, asset.priority)
+        priority = 1 if deferred else asset.priority
+        tasks[task] = TaskSpec(task, asset.cell, release, deadline, asset.service, priority)
         self.generated.add(task)
         self.active[asset.id] = task
-        self.states[asset.id] = {'state': 'awaiting_recheck', 'task': task, 'confirmed_at': None}
-        emit(tick, 'inspection_requested', asset=asset.id, task=task,
-             run_id=alert.run_id, priority=asset.priority, deadline=tasks[task].deadline)
+        if deferred:
+            self.deferred.add(task)
+        state = 'deferred_recheck' if deferred else 'awaiting_recheck'
+        self.states[asset.id] = {'state': state, 'task': task, 'confirmed_at': None}
+        kind = 'inspection_deferred' if deferred else 'inspection_requested'
+        emit(tick, kind, asset=asset.id, task=task, run_id=alert.run_id,
+             priority=priority, deadline=deadline, **({'release': release} if deferred else {}))
+
+    def mark_dispatched(self, task, tick, emit):
+        if task not in self.deferred:
+            return
+        for asset, current in self.active.items():
+            if current == task and self.states[asset]['state'] == 'deferred_recheck':
+                self.states[asset]['state'] = 'awaiting_recheck'
+                emit(tick, 'inspection_deferred_dispatched', asset=asset, task=task)
+                break
 
     def snapshot(self):
         return [{'asset': asset, **state} for asset, state in self.states.items()]

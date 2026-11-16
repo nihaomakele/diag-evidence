@@ -2,6 +2,13 @@
 
 This file records changes to the public research-preview source tree.
 
+## 0.3.0.dev4 — Tiered reinspection
+
+- Queue low-support fault alerts for robots left idle after regular assignment.
+- Promote the existing task when stronger evidence arrives and record expiry
+  after the deadline when no execution is in progress.
+- Compare three alert policies across 20 layouts and add three regression tests.
+
 ## 0.3.0.dev3 — Diagnosis-triggered inspection
 
 - Read structured DiagnosisAgent results to schedule reinspection tasks at

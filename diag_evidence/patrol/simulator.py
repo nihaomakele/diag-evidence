@@ -6,7 +6,7 @@ import json
 
 from .evidence import EvidenceInbox
 from .execution import ExecutionConfig, ExecutionProtocol
-from .inspection import InspectionPlan, InspectionRun
+from .inspection import ALARM_POLICIES, InspectionPlan, InspectionRun
 from .models import Observation
 from .planning import astar, allocate
 
@@ -30,7 +30,7 @@ def simulate(scenario, *, policy='verified', allocator='matching', record=True,
     if (allocator not in ('matching', 'greedy') or type(record) is not bool
             or (execution is not None and not isinstance(execution, ExecutionConfig))
             or type(drop_completion_reports) is not bool
-            or traffic not in ('legacy', 'yield') or alarm_policy not in ('verified', 'all')
+            or traffic not in ('legacy', 'yield') or alarm_policy not in ALARM_POLICIES
             or (inspection is not None and (not isinstance(inspection, InspectionPlan) or execution is None))
             or (inspection is None and alarm_policy != 'verified')):
         raise ValueError('Invalid patrol simulation controls')
@@ -119,7 +119,7 @@ def simulate(scenario, *, policy='verified', allocator='matching', record=True,
                 if robot.task == dispatch.task:
                     clear_assignment(robot)
         if inspector is not None:
-            inspector.advance(tick, protocol.confirmed, tasks, event)
+            inspector.advance(tick, protocol.confirmed, protocol.leases, tasks, event)
         while pending and pending[0][0] <= tick:
             _, _, obs = heapq.heappop(pending)
             reason = inbox.receive(obs, tick)
@@ -141,6 +141,7 @@ def simulate(scenario, *, policy='verified', allocator='matching', record=True,
                      t.id not in reserved and belief(t.id, tick) != 'completed']
             idle = [r for r in robots.values() if not r.down and r.task is None]
             paths, utilities = {}, {}
+            deferred = inspector.deferred if inspector is not None else ()
             for robot in idle:
                 for task in ready:
                     path = route(robot.cell, task.cell)
@@ -153,7 +154,24 @@ def simulate(scenario, *, policy='verified', allocator='matching', record=True,
                     key = robot.id, task.id
                     paths[key] = path
                     utilities[key] = 1000 * task.priority - 10 * len(path) - 2 * task.service
-            assignments = allocate([r.id for r in idle], [t.id for t in ready], utilities, allocator)
+                    if task.id in deferred:
+                        # The second allocation uses this score independently.
+                        # Keep every deadline-feasible deferred edge positive.
+                        utilities[key] += 10 * scenario.horizon
+            idle_ids = [r.id for r in idle]
+            ready_ids = [t.id for t in ready]
+            if deferred:
+                primary_ids = [tid for tid in ready_ids if tid not in deferred]
+                primary_utility = {key: value for key, value in utilities.items() if key[1] not in deferred}
+                assignments = allocate(idle_ids, primary_ids, primary_utility, allocator)
+                assigned = {rid for rid, _ in assignments}
+                spare_ids = [rid for rid in idle_ids if rid not in assigned]
+                deferred_ids = [tid for tid in ready_ids if tid in deferred]
+                spare_utility = {key: value for key, value in utilities.items()
+                                 if key[0] not in assigned and key[1] in deferred}
+                assignments.extend(allocate(spare_ids, deferred_ids, spare_utility, allocator))
+            else:
+                assignments = allocate(idle_ids, ready_ids, utilities, allocator)
             if idle and ready:
                 counters['assignment_rounds'] += 1
             for rid, tid in assignments:
@@ -166,6 +184,8 @@ def simulate(scenario, *, policy='verified', allocator='matching', record=True,
                     execution_details['attempt'] = dispatch.attempt
                 robot.task, robot.path, robot.service_left = tid, path, task.service
                 robot.blocked_ticks = 0
+                if inspector is not None:
+                    inspector.mark_dispatched(tid, tick, event)
                 event(tick, 'assigned', robot=rid, task=tid, utility=utilities[(rid, tid)],
                       belief=belief(tid, tick), route_steps=len(robot.path), **execution_details)
                 if tid in interrupted:
@@ -341,4 +361,11 @@ def simulate(scenario, *, policy='verified', allocator='matching', record=True,
             routine_on_time=len(on_time) - inspection_on_time,
         )
         result['inspection_assets'] = inspector.snapshot()
+        if alarm_policy == 'tiered':
+            metrics.update(
+                inspection_deferred=counters['inspection_deferred'],
+                inspection_deferred_dispatched=counters['inspection_deferred_dispatched'],
+                inspection_promoted=counters['inspection_promoted'],
+                inspection_expired=counters['inspection_expired'],
+            )
     return result

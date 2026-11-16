@@ -21,11 +21,11 @@ METRICS = ('inspection_tasks', 'inspection_on_time', 'inspection_confirmed',
            'routine_on_time', 'energy_used', 'traffic_waits', 'collision_count')
 
 
-def compare(inspection_file, output):
+def compare(inspection_file, output, *, seeds=SEEDS, modes=MODES):
     payload = inspection_file.read_bytes()
     plan = inspection_from_dict(json.loads(payload))
     execution = ExecutionConfig()
-    protocol = {'seeds': SEEDS, 'scenario': 'clean', 'alarm_policies': MODES,
+    protocol = {'seeds': seeds, 'scenario': 'clean', 'alarm_policies': modes,
                 'fixture_sha256': sha256(payload).hexdigest(), 'observation_policy': 'verified',
                 'allocator': 'matching', 'traffic': 'yield', 'execution': asdict(execution),
                 'source_sha256': source_hashes()}
@@ -34,11 +34,11 @@ def compare(inspection_file, output):
     output.mkdir(parents=True, exist_ok=False)
     write_json(output / 'protocol.json', protocol)
     episodes = []
-    for seed in SEEDS:
+    for seed in seeds:
         scenario = make_scenario('clean', seed)
         inputs = digest({'scenario': scenario_to_dict(scenario),
                          'fixture_sha256': protocol['fixture_sha256']})
-        for mode in MODES:
+        for mode in modes:
             run = simulate(scenario, execution=execution, traffic='yield',
                            inspection=plan, alarm_policy=mode, record=False)
             episodes.append({'seed': seed, 'alarm_policy': mode, 'input_sha256': inputs,
@@ -46,14 +46,19 @@ def compare(inspection_file, output):
     averages = {mode: {
         key: mean(row['metrics'][key] for row in episodes if row['alarm_policy'] == mode)
         for key in METRICS
-    } for mode in MODES}
+    } for mode in modes}
     write_json(output / 'episodes.json', episodes)
-    write_json(output / 'summary.json', {'runs': len(episodes), 'pairs': len(episodes) // 2, 'means': averages})
+    write_json(output / 'summary.json', {'runs': len(episodes), 'pairs': len(seeds), 'means': averages})
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--inspection', type=Path, required=True)
     parser.add_argument('--output-dir', type=Path, required=True)
+    parser.add_argument('--include-tiered', action='store_true',
+                        help='Compare three policies on 20 new layouts (seeds 100 through 119)')
     args = parser.parse_args()
-    compare(args.inspection, args.output_dir)
+    if args.include_tiered:
+        compare(args.inspection, args.output_dir, seeds=list(range(100, 120)), modes=(*MODES, 'tiered'))
+    else:
+        compare(args.inspection, args.output_dir)

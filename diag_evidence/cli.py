@@ -13,6 +13,7 @@ from .demo import SCENARIOS, evaluate
 from .reference_demo import evaluate_references
 from .haconfig.settings import Settings
 from .patrol.scenarios import SCENARIOS as PATROL_SCENARIOS
+from .patrol.inspection import ALARM_POLICIES
 
 
 def _reject_constant(value):
@@ -43,8 +44,8 @@ def main(argv=None) -> int:
     patrol.add_argument('--drop-completion-reports', action='store_true',
                         help='Simulate loss of unsolicited completion reports')
     patrol.add_argument('--inspection', type=Path, help='Asset locations and DiagnosisAgent alert results (JSON)')
-    patrol.add_argument('--alarm-policy', choices=['verified', 'all'], default='verified',
-                        help='Require high evidence support or accept all usable fault alerts')
+    patrol.add_argument('--alarm-policy', choices=ALARM_POLICIES, default='verified',
+                        help='Require high support, accept all usable alerts, or defer weak alerts')
     patrol.add_argument('--output-dir', type=Path, default=Path('artifacts/patrol'))
     patrol.add_argument('--no-write', action='store_true')
     patrol_eval = commands.add_parser('patrol-evaluate', help='Paired fleet evaluation with fixed development/held-out seeds')

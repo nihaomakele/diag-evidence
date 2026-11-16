@@ -1,6 +1,6 @@
 # DiagEvidence Patrol
 
-Online multi-robot patrol scheduling, evidence checks and reproducible replay. Development version **0.3.0.dev3**.
+Online multi-robot patrol scheduling, evidence checks and reproducible replay. Development version **0.3.0.dev4**.
 
 The centralized simulator closes the loop from asynchronous observations to assignment, A* movement, service execution and updated observations. It includes task releases/deadlines/priorities, energy reserves, outages, traffic arbitration and replanning.
 
@@ -24,6 +24,8 @@ Select `--execution confirmed` for numbered dispatches, acknowledgments, status 
 Select `--traffic yield` to break recurring head-on waits with a single energy-feasible detour. In the two reported delayed-layout cases, on-time completion rose from six to eight tasks. [Traffic policy and evaluation](docs/patrol_traffic.md)
 
 Use `--execution confirmed --inspection examples/patrol_inspection.json` to turn structured diagnosis results into online reinspection tasks and update asset status after the confirmed finding. [Inspection design and paired evaluation](docs/patrol_inspection.md)
+
+Add `--alarm-policy tiered` to queue low-support fault alerts for robots that remain idle after regular assignment. [Tiered inspection and comparison](docs/patrol_inspection.md#分级复检)
 
 ## Evaluation
 
